@@ -1,0 +1,1 @@
+{"background_color":"#f6f8f6","description":"近所のスーパー・ドラッグストアのチラシ価格を品目ごとに比べて見られるボードです。","display":"standalone","icons":[{"purpose":"any","sizes":"any","src":"icon.svg","type":"image/svg+xml"}],"lang":"ja","name":"近所の広告チェック","orientation":"portrait","scope":".","short_name":"広告チェック","start_url":".","theme_color":"#2e9e4f"}
