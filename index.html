@@ -118,6 +118,12 @@ nav.tabs button.active{color:var(--green-dark); font-weight:700;}
 .err{background:#fde8e8; border:1px solid #f3b8b8; color:#8c2626; border-radius:12px; padding:12px; font-size:.85rem; line-height:1.6;}
 .checkline{display:flex; align-items:center; gap:7px; font-size:.85rem; margin:8px 0;}
 .checkline input{width:18px; height:18px; accent-color:var(--green);}
+.sub-label{font-size:.85rem; font-weight:700; margin:12px 0 2px;}
+.boost-stores{max-height:190px; overflow:auto; border:1px solid var(--line); border-radius:10px; padding:4px 10px; margin:6px 0 8px;}
+.boost-stores label{display:flex; align-items:center; gap:7px; font-size:.85rem; padding:5px 0; border-top:1px dashed var(--line);}
+.boost-stores label:first-child{border-top:none;}
+.boost-stores input{width:18px; height:18px; accent-color:var(--green); flex:none;}
+.saved-pay .acts{margin-left:auto; display:flex; gap:6px; flex:none;}
 </style>
 </head>
 <body>
@@ -147,14 +153,22 @@ nav.tabs button.active{color:var(--green-dark); font-weight:700;}
   <!-- メモ・設定 -->
   <section class="view" id="view-memo">
     <h2 class="sec">💳 自分の支払い方法</h2>
-    <p class="note">名前と還元率（%）を登録すると、価格比較の「実支払額」に対して還元見込みを表示します。登録内容はこのブラウザの中だけに保存され、サーバーには送信されません。</p>
+    <p class="note">名前と還元率（%）を登録すると、価格比較の「実支払額」に対して還元見込みを表示します。対象店舗だけ還元率が上がるカードは、下の「還元率アップ設定」でアップ時の率と対象店舗も登録できます。登録内容はこのブラウザの中だけに保存され、サーバーには送信されません。</p>
     <div class="card">
       <div id="myPayList"></div>
       <div class="form-row">
         <div class="grow"><input type="text" id="payName" placeholder="例：○○カード" autocomplete="off"></div>
         <div class="w-rate"><input type="number" id="payRate" placeholder="還元率%" min="0" max="100" step="0.1" inputmode="decimal"></div>
       </div>
+      <div class="sub-label">還元率アップ設定（任意）</div>
+      <p class="note">カードによっては、対象店舗だけ還元率が上がるものがあります（例：三菱UFJカードの一部店舗）。そういうカードは、通常の還元率に加えて、ここでアップ時の還元率と対象店舗を選んでください。対象外のお店では通常の還元率で計算します。アップがないカードは、この欄は空のままで大丈夫です。</p>
+      <div class="form-row">
+        <div class="w-rate" style="width:150px;"><input type="number" id="payBoostRate" placeholder="アップ時 還元率%" min="0" max="100" step="0.1" inputmode="decimal"></div>
+      </div>
+      <div class="note">対象店舗（アップが効くお店にチェック）：</div>
+      <div class="boost-stores" id="payBoostStores"><span class="note">店舗リストを読み込んでいます…</span></div>
       <button class="btn primary" id="payAdd" style="width:100%;">支払い方法を追加</button>
+      <button class="btn" id="payCancelEdit" style="width:100%; margin-top:8px; display:none;">編集をやめる</button>
     </div>
     <h2 class="sec">📝 買い物メモ</h2>
     <div class="card">
@@ -184,7 +198,7 @@ nav.tabs button.active{color:var(--green-dark); font-weight:700;}
 const EST_KINDS = new Set(['range','estimate','weight']);   // 推定換算系
 const REAL_KINDS = new Set(['catalog','piece','count']);    // 実価格系（カタログ単位そのまま／バラ売り等の単価／個数明記の換算）
 let DATA = null;
-let MY_PAYMENTS = []; // [{name, rate}] localStorage 由来
+let MY_PAYMENTS = []; // [{name, rate, boostRate?, boostStores?:[storeId]}] localStorage 由来（boost系は任意・旧データには無い）
 
 function yen(n){ return Math.round(n).toLocaleString('ja-JP'); }
 function roundYen(n){ return Math.round(n); }
@@ -318,11 +332,22 @@ let favorites = new Set();
 let memoItems = [];
 const selected = new Set();
 
-function rewardLines(payTotal){
+/* 支払い方法×店舗の適用還元率。対象店舗ならアップ率、そうでなければ通常率。
+ * 旧形式（{name, rate} のみ）のデータでもそのまま動く。 */
+function rateForStore(p, storeId){
+  if(p && p.boostRate!=null && p.boostRate!=='' && Array.isArray(p.boostStores)
+     && storeId && p.boostStores.indexOf(storeId) >= 0){
+    return { rate: Number(p.boostRate)||0, boosted: true };
+  }
+  return { rate: Number(p && p.rate)||0, boosted: false };
+}
+function rewardLines(payTotal, storeId){
   if(!MY_PAYMENTS.length || !payTotal) return '';
   return MY_PAYMENTS.map(p=>{
-    const pts = Math.floor(payTotal * (Number(p.rate)||0) / 100);
-    return '<div>💳 ' + esc(p.name) + '（' + esc(String(p.rate)) + '%）なら約' + yen(pts) + '円分還元見込み</div>';
+    const a = rateForStore(p, storeId);
+    const pts = Math.floor(payTotal * a.rate / 100);
+    const tag = a.boosted ? '対象店舗アップ ' : '通常 ';
+    return '<div>💳 ' + esc(p.name) + '（' + tag + esc(String(a.rate)) + '%で計算）なら約' + yen(pts) + '円分還元見込み</div>';
   }).join('');
 }
 function esc(s){
@@ -437,7 +462,7 @@ function renderCompare(){
     html += '<div class="total-yen">¥' + yen(e.dispLo) + (e.dispHi!==e.dispLo ? ' 〜 ¥' + yen(e.dispHi) : '') + '</div>';
     html += breakdownHtml(e, ids);
     html += '<div class="pay-line">購入単位での実支払額：<span class="amt">¥' + yen(e.payTotal) + '</span><small>（内訳は上の元の価格の合計）</small></div>';
-    const rw = rewardLines(e.payTotal);
+    const rw = rewardLines(e.payTotal, e.store.id);
     if(rw) html += '<div class="reward">' + rw + '</div>';
     html += '</div>';
   }
@@ -451,7 +476,7 @@ function renderCompare(){
       html += '<div class="total-yen">¥' + yen(e.dispLo) + (e.dispHi!==e.dispLo ? ' 〜 ¥' + yen(e.dispHi) : '') + '</div>';
       html += breakdownHtml(e, ids);
       html += '<div class="pay-line">購入単位での実支払額（そろった分）：<span class="amt">¥' + yen(e.payTotal) + '</span></div>';
-      const rw = rewardLines(e.payTotal);
+      const rw = rewardLines(e.payTotal, e.store.id);
       if(rw) html += '<div class="reward">' + rw + '</div>';
       html += '<div class="missing">価格なし：' + e.missing.map(itemName).map(esc).join('、') + '</div>';
       html += '</div>';
@@ -487,7 +512,7 @@ function renderSingle(itemId, area){
     if(r.convNote) html += '<p class="note" style="margin:6px 0 0;">' + esc(r.convNote) + '</p>';
     const rep = repRow(r.storeId, itemId);
     if(rep === r){
-      const rw = rewardLines(r.priceYen);
+      const rw = rewardLines(r.priceYen, r.storeId);
       if(rw) html += '<div class="reward">' + rw + '</div>';
     }
     if(r.sourceUrl) html += '<div class="links"><a href="' + esc(r.sourceUrl) + '" target="_blank" rel="noopener">元のチラシを見る</a></div>';
@@ -601,18 +626,63 @@ function renderStores(){
     lsSet(LS.fav, [...favorites]); renderStores();
   }));
 }
+function boostSummary(p){
+  if(!p || p.boostRate==null || p.boostRate==='' || !Array.isArray(p.boostStores) || !p.boostStores.length) return '';
+  const names = p.boostStores.map(id=>{
+    const s = DATA ? DATA.stores.find(x=>x.id===id) : null;
+    return s ? s.name : id;
+  });
+  const shown = names.slice(0,2).join('、') + (names.length>2 ? ' ほか' + (names.length-2) + '店' : '');
+  return '<br><span class="note">対象店舗は ' + esc(String(p.boostRate)) + '% にアップ：' + esc(shown) + '</span>';
+}
 function renderMyPayments(){
   const el = $('#myPayList');
   if(!MY_PAYMENTS.length){
     el.innerHTML = '<p class="note">まだ登録がありません。下のフォームから追加してください。</p>';
   } else {
-    el.innerHTML = MY_PAYMENTS.map((p,i)=>'<div class="saved-pay"><span>' + esc(p.name) + '</span><span class="rt">' + esc(String(p.rate)) + '%</span>'
-      + '<button class="btn small danger del" data-delpay="' + i + '">削除</button></div>').join('');
+    el.innerHTML = MY_PAYMENTS.map((p,i)=>'<div class="saved-pay"><div><span>' + esc(p.name) + '</span> <span class="rt">通常 ' + esc(String(p.rate)) + '%</span>'
+      + boostSummary(p) + '</div>'
+      + '<span class="acts"><button class="btn small" data-editpay="' + i + '">編集</button>'
+      + '<button class="btn small danger" data-delpay="' + i + '">削除</button></span></div>').join('');
     el.querySelectorAll('[data-delpay]').forEach(b=>b.addEventListener('click', ()=>{
-      MY_PAYMENTS.splice(Number(b.getAttribute('data-delpay')), 1);
+      const i = Number(b.getAttribute('data-delpay'));
+      MY_PAYMENTS.splice(i, 1);
+      if(editingPay===i) resetPayForm();
+      else if(editingPay>i) editingPay--;
       lsSet(LS.pay, MY_PAYMENTS); renderMyPayments(); renderCompare();
     }));
+    el.querySelectorAll('[data-editpay]').forEach(b=>b.addEventListener('click', ()=>{
+      startEditPayment(Number(b.getAttribute('data-editpay')));
+    }));
   }
+}
+/* 還元率アップの対象店舗チェックボックス一覧を描く（checkedIds は storeId の配列） */
+function renderBoostStores(checkedIds){
+  const el = $('#payBoostStores');
+  if(!el) return;
+  if(!DATA || !DATA.stores){ el.innerHTML = '<span class="note">店舗リストを読み込んでいます…</span>'; return; }
+  const chk = new Set(checkedIds || []);
+  el.innerHTML = DATA.stores.map(s=>'<label><input type="checkbox" value="' + esc(s.id) + '"' + (chk.has(s.id)?' checked':'') + '> ' + esc(s.name) + '</label>').join('');
+}
+let editingPay = -1; // -1 = 新規追加モード、それ以外は編集中のインデックス
+function resetPayForm(){
+  editingPay = -1;
+  $('#payName').value = ''; $('#payRate').value = ''; $('#payBoostRate').value = '';
+  renderBoostStores([]);
+  $('#payAdd').textContent = '支払い方法を追加';
+  $('#payCancelEdit').style.display = 'none';
+}
+function startEditPayment(i){
+  const p = MY_PAYMENTS[i];
+  if(!p) return;
+  editingPay = i;
+  $('#payName').value = p.name || '';
+  $('#payRate').value = (p.rate!=null ? p.rate : '');
+  $('#payBoostRate').value = (p.boostRate!=null ? p.boostRate : '');
+  renderBoostStores(Array.isArray(p.boostStores) ? p.boostStores : []);
+  $('#payAdd').textContent = 'この内容で更新する';
+  $('#payCancelEdit').style.display = '';
+  $('#payName').focus();
 }
 function renderMemo(){
   const el = $('#memoList');
@@ -651,6 +721,7 @@ function init(){
       $('#updatedAt').textContent = '南大井・大森・大井町エリア ／ データ更新：' + upd;
       renderCatalog(); renderSelBar(); renderCompare();
       renderDeals(); renderStores(); renderMyPayments(); renderMemo();
+      if(editingPay < 0) renderBoostStores([]);
     })
     .catch(e=>{
       $('#updatedAt').textContent = 'データの読み込みに失敗しました';
@@ -664,11 +735,23 @@ function init(){
     const rate = parseFloat($('#payRate').value);
     if(!name){ alert('支払い方法の名前を入力してください'); return; }
     if(isNaN(rate) || rate < 0 || rate > 100){ alert('還元率（%）を 0〜100 で入力してください'); return; }
-    MY_PAYMENTS.push({ name, rate });
+    const entry = { name, rate };
+    const boostRaw = $('#payBoostRate').value.trim();
+    const checkedStores = [...document.querySelectorAll('#payBoostStores input[type="checkbox"]:checked')].map(c=>c.value);
+    if(boostRaw !== '' || checkedStores.length){
+      const boostRate = parseFloat(boostRaw);
+      if(isNaN(boostRate) || boostRate < 0 || boostRate > 100){ alert('アップ時の還元率（%）を 0〜100 で入力してください'); return; }
+      if(!checkedStores.length){ alert('還元率アップを使う場合は、対象店舗を1つ以上選んでください'); return; }
+      entry.boostRate = boostRate;
+      entry.boostStores = checkedStores;
+    }
+    if(editingPay >= 0 && editingPay < MY_PAYMENTS.length) MY_PAYMENTS[editingPay] = entry;
+    else MY_PAYMENTS.push(entry);
     lsSet(LS.pay, MY_PAYMENTS);
-    $('#payName').value = ''; $('#payRate').value = '';
+    resetPayForm();
     renderMyPayments(); renderCompare();
   });
+  $('#payCancelEdit').addEventListener('click', ()=>{ resetPayForm(); });
   const addMemo = ()=>{
     const v = $('#memoInput').value.trim();
     if(!v) return;
