@@ -1,0 +1,687 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#2e9e4f">
+<title>近所の広告チェック</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/svg+xml" href="icon.svg">
+<link rel="apple-touch-icon" href="icon.svg">
+<style>
+:root{
+  --green:#2e9e4f; --green-dark:#22773c; --green-light:#e8f5ec;
+  --orange:#f08c00; --red:#d64545; --ink:#22312a; --muted:#6b7a70;
+  --line:#dfe7e1; --bg:#f6f8f6; --card:#ffffff; --est-bg:#fff8ec;
+}
+*{box-sizing:border-box; -webkit-tap-highlight-color:transparent;}
+html{font-size:16px;}
+body{margin:0; font-family:-apple-system,BlinkMacSystemFont,"Hiragino Kaku Gothic ProN","Hiragino Sans","Noto Sans JP",sans-serif;
+  background:var(--bg); color:var(--ink); padding-bottom:76px;}
+header{position:sticky; top:0; z-index:20; background:var(--green); color:#fff;
+  padding:10px 14px calc(10px + env(safe-area-inset-top)*0); padding-top:calc(10px + env(safe-area-inset-top));
+  box-shadow:0 1px 4px rgba(0,0,0,.18);}
+header h1{margin:0; font-size:1.12rem; display:flex; align-items:center; gap:8px;}
+header h1 img{width:26px; height:26px; border-radius:6px;}
+header .updated{font-size:.74rem; opacity:.92; margin-top:2px;}
+main{max-width:720px; margin:0 auto; padding:12px 12px 24px;}
+.view{display:none;}
+.view.active{display:block;}
+h2.sec{font-size:.95rem; margin:18px 2px 8px; color:var(--green-dark); display:flex; align-items:center; gap:6px;}
+h2.sec:first-child{margin-top:2px;}
+.cat-label{font-size:.8rem; font-weight:700; color:var(--muted); margin:12px 2px 6px;}
+.grid{display:grid; grid-template-columns:repeat(4,1fr); gap:8px;}
+@media (min-width:560px){.grid{grid-template-columns:repeat(6,1fr);}}
+.item-btn{background:var(--card); border:2px solid var(--line); border-radius:14px; padding:9px 2px 7px;
+  display:flex; flex-direction:column; align-items:center; gap:2px; cursor:pointer; font:inherit; color:var(--ink);}
+.item-btn .ic{font-size:1.55rem; line-height:1.15;}
+.item-btn .nm{font-size:.72rem; font-weight:600; text-align:center; line-height:1.25;}
+.item-btn .un{font-size:.6rem; color:var(--muted);}
+.item-btn.sel{border-color:var(--green); background:var(--green-light); box-shadow:0 0 0 1px var(--green) inset;}
+.item-btn.sel .nm{color:var(--green-dark);}
+.selbar{display:flex; flex-wrap:wrap; gap:6px; align-items:center; margin:10px 0 2px;}
+.chip{display:inline-flex; align-items:center; gap:4px; background:var(--green); color:#fff; border-radius:999px;
+  padding:4px 10px; font-size:.78rem; font-weight:600;}
+.chip button{background:rgba(255,255,255,.25); border:none; color:#fff; border-radius:50%; width:18px; height:18px;
+  line-height:1; cursor:pointer; font-size:.8rem; padding:0;}
+.btn{appearance:none; border:1px solid var(--line); background:var(--card); color:var(--ink); border-radius:10px;
+  padding:8px 12px; font:inherit; font-size:.85rem; cursor:pointer;}
+.btn.primary{background:var(--green); border-color:var(--green); color:#fff; font-weight:700;}
+.btn.small{padding:5px 9px; font-size:.78rem; border-radius:8px;}
+.btn.danger{color:var(--red); border-color:#f0c9c9;}
+.note{font-size:.76rem; color:var(--muted); line-height:1.55;}
+.card{background:var(--card); border:1px solid var(--line); border-radius:14px; padding:12px; margin:0 0 10px;}
+.card.est{border:1.5px dashed var(--orange); background:var(--est-bg);}
+.card .store-name{font-weight:700; font-size:1rem; display:flex; align-items:center; gap:7px; flex-wrap:wrap;}
+.rank{display:inline-flex; align-items:center; justify-content:center; min-width:26px; height:26px; padding:0 6px;
+  border-radius:8px; background:var(--green); color:#fff; font-weight:800; font-size:.9rem;}
+.rank.none{background:#9db3a4; font-size:.68rem; font-weight:700;}
+.badge{display:inline-block; font-size:.68rem; font-weight:700; border-radius:999px; padding:2px 8px; line-height:1.5;}
+.badge.best{background:#fff3d6; color:#9a6a00; border:1px solid #eec95c;}
+.badge.est{background:#fdeeda; color:#a35b00; border:1px solid #f2c078;}
+.badge.ref{background:#eef1ee; color:var(--muted); border:1px solid var(--line);}
+.badge.soon{background:#fde8e8; color:var(--red); border:1px solid #f3b8b8;}
+.badge.upcoming{background:#e3ecfd; color:#2456a6; border:1px solid #b9cdf5;}
+.badge.spec{background:#f3e8fd; color:#6a3aa0; border:1px solid #d3b8f5;}
+.total-line{margin:8px 0 2px; font-size:.86rem; color:var(--muted);}
+.total-yen{font-size:1.45rem; font-weight:800; color:var(--ink);}
+.total-yen small{font-size:.8rem; font-weight:700; color:var(--muted);}
+.pay-line{margin-top:6px; font-size:.92rem;}
+.pay-line .amt{font-weight:800;}
+.breakdown{margin:8px 0 0; padding:8px 10px; background:#f4f7f4; border-radius:10px; font-size:.78rem; line-height:1.6;}
+.breakdown .row{display:flex; justify-content:space-between; gap:8px;}
+.breakdown .row .l{color:var(--ink);}
+.breakdown .row .r{white-space:nowrap; color:var(--muted);}
+.reward{margin-top:7px; font-size:.78rem; color:var(--green-dark); line-height:1.6;}
+.missing{font-size:.78rem; color:var(--red); margin-top:6px;}
+.kv{font-size:.82rem; line-height:1.65;}
+.kv .k{color:var(--muted);}
+.deal-head{display:flex; justify-content:space-between; gap:8px; align-items:flex-start;}
+.deal-title{font-weight:700; font-size:.95rem; line-height:1.4;}
+.deal-store{font-size:.8rem; color:var(--muted); margin-top:1px;}
+.hl{margin:8px 0 0; padding:0; list-style:none; font-size:.8rem; line-height:1.55;}
+.hl li{display:flex; justify-content:space-between; gap:10px; border-top:1px dashed var(--line); padding:4px 0;}
+.hl li:first-child{border-top:none;}
+.hl .p{white-space:nowrap; font-weight:700;}
+.links{margin-top:8px; display:flex; flex-wrap:wrap; gap:6px;}
+.links a{font-size:.78rem; color:var(--green-dark); text-decoration:none; border:1px solid var(--line);
+  padding:5px 9px; border-radius:8px; background:#fbfdfb;}
+.icon-btn{background:none; border:none; font-size:1.15rem; cursor:pointer; padding:2px 4px; line-height:1; color:#c3cfc6;}
+.icon-btn.on{color:var(--orange);}
+.pay-method{border-top:1px dashed var(--line); padding:7px 0; font-size:.84rem; line-height:1.55;}
+.pay-method:first-of-type{border-top:none;}
+.pay-method .m-head{font-weight:700;}
+.pay-method .rate{color:var(--green-dark); font-weight:700;}
+input[type="text"],input[type="number"]{font:inherit; font-size:.95rem; padding:9px 10px; border:1px solid var(--line);
+  border-radius:10px; width:100%; background:#fff; color:var(--ink);}
+.form-row{display:flex; gap:8px; margin:8px 0;}
+.form-row .grow{flex:1;}
+.form-row .w-rate{width:96px; flex:none;}
+.memo-item{display:flex; align-items:center; gap:9px; padding:9px 2px; border-top:1px dashed var(--line); font-size:.95rem;}
+.memo-item:first-of-type{border-top:none;}
+.memo-item input[type="checkbox"]{width:20px; height:20px; accent-color:var(--green);}
+.memo-item .done{text-decoration:line-through; color:var(--muted);}
+.memo-item .del{margin-left:auto;}
+.saved-pay{display:flex; align-items:center; gap:8px; padding:8px 2px; border-top:1px dashed var(--line); font-size:.9rem;}
+.saved-pay:first-of-type{border-top:none;}
+.saved-pay .rt{font-weight:800; color:var(--green-dark);}
+.saved-pay .del{margin-left:auto;}
+footer{max-width:720px; margin:0 auto; padding:6px 14px 10px; font-size:.72rem; color:var(--muted); line-height:1.7;}
+nav.tabs{position:fixed; left:0; right:0; bottom:0; z-index:30; background:#fff; border-top:1px solid var(--line);
+  display:flex; padding-bottom:env(safe-area-inset-bottom);}
+nav.tabs button{flex:1; background:none; border:none; font:inherit; font-size:.72rem; color:var(--muted);
+  padding:8px 0 7px; cursor:pointer; display:flex; flex-direction:column; align-items:center; gap:2px;}
+nav.tabs button .tic{font-size:1.25rem; line-height:1;}
+nav.tabs button.active{color:var(--green-dark); font-weight:700;}
+.empty{padding:22px 10px; text-align:center; color:var(--muted); font-size:.88rem; line-height:1.7;}
+.err{background:#fde8e8; border:1px solid #f3b8b8; color:#8c2626; border-radius:12px; padding:12px; font-size:.85rem; line-height:1.6;}
+.checkline{display:flex; align-items:center; gap:7px; font-size:.85rem; margin:8px 0;}
+.checkline input{width:18px; height:18px; accent-color:var(--green);}
+</style>
+</head>
+<body>
+<header>
+  <h1><img src="icon.svg" alt="">近所の広告チェック</h1>
+  <div class="updated" id="updatedAt">データを読み込んでいます…</div>
+</header>
+<main>
+  <!-- 比較 -->
+  <section class="view active" id="view-compare">
+    <div id="catalogArea"></div>
+    <div class="selbar" id="selBar"></div>
+    <div id="compareArea"></div>
+  </section>
+  <!-- チラシ -->
+  <section class="view" id="view-deals">
+    <h2 class="sec">📰 チラシ一覧</h2>
+    <label class="checkline"><input type="checkbox" id="bmOnly"> ブックマークだけ表示</label>
+    <div id="dealsArea"></div>
+  </section>
+  <!-- お店 -->
+  <section class="view" id="view-stores">
+    <h2 class="sec">🏬 店舗一覧</h2>
+    <label class="checkline"><input type="checkbox" id="favOnly"> お気に入りだけ表示</label>
+    <div id="storesArea"></div>
+  </section>
+  <!-- メモ・設定 -->
+  <section class="view" id="view-memo">
+    <h2 class="sec">💳 自分の支払い方法</h2>
+    <p class="note">名前と還元率（%）を登録すると、価格比較の「実支払額」に対して還元見込みを表示します。登録内容はこのブラウザの中だけに保存され、サーバーには送信されません。</p>
+    <div class="card">
+      <div id="myPayList"></div>
+      <div class="form-row">
+        <div class="grow"><input type="text" id="payName" placeholder="例：○○カード" autocomplete="off"></div>
+        <div class="w-rate"><input type="number" id="payRate" placeholder="還元率%" min="0" max="100" step="0.1" inputmode="decimal"></div>
+      </div>
+      <button class="btn primary" id="payAdd" style="width:100%;">支払い方法を追加</button>
+    </div>
+    <h2 class="sec">📝 買い物メモ</h2>
+    <div class="card">
+      <div id="memoList"></div>
+      <div class="form-row">
+        <div class="grow"><input type="text" id="memoInput" placeholder="買うものを入力（例：卵）" autocomplete="off"></div>
+        <button class="btn primary" id="memoAdd">追加</button>
+      </div>
+      <p class="note">メモはこのブラウザの中だけに保存されます。価格比較で選んだ品目も、比較画面のボタンからメモに追加できます。</p>
+    </div>
+  </section>
+</main>
+<footer>
+  <p>価格はトクバイのチラシから収集した参考情報です。実際の店頭価格・在庫と異なる場合があります。お出かけ前に各店舗のチラシでご確認ください。</p>
+  <p>「1個あたり」などの換算値は目安です。袋入りの個数など、チラシに明記されていない前提を使って換算している価格には「推定換算」と表示しています。換算の前提が異なる場合、実際の割安さは表示と前後することがあります。</p>
+  <p>このページは個人が作成した非公式の情報まとめです。各店舗・サービスとは関係ありません。</p>
+</footer>
+<nav class="tabs">
+  <button data-view="compare" class="active"><span class="tic">🥬</span>価格比較</button>
+  <button data-view="deals"><span class="tic">📰</span>チラシ</button>
+  <button data-view="stores"><span class="tic">🏬</span>お店</button>
+  <button data-view="memo"><span class="tic">📝</span>メモ・設定</button>
+</nav>
+<script>
+'use strict';
+/* ===== 純粋ロジック（集計） ===== */
+const EST_KINDS = new Set(['range','estimate','weight']);   // 推定換算系
+const REAL_KINDS = new Set(['catalog','piece','count']);    // 実価格系（カタログ単位そのまま／バラ売り等の単価／個数明記の換算）
+let DATA = null;
+let MY_PAYMENTS = []; // [{name, rate}] localStorage 由来
+
+function yen(n){ return Math.round(n).toLocaleString('ja-JP'); }
+function roundYen(n){ return Math.round(n); }
+
+function kindTag(r){
+  if(r.convKind==='count') return '個数明記の換算';
+  if(EST_KINDS.has(r.convKind)) return '推定換算';
+  return '実価格';
+}
+function isEstimate(r){ return EST_KINDS.has(r.convKind); }
+
+/* 店舗×品目の代表行：comparable=true のうち totalYen 最小 */
+function repRow(storeId, itemId){
+  let best = null;
+  for(const r of DATA.itemPrices){
+    if(r.storeId!==storeId || r.itemId!==itemId || !r.comparable) continue;
+    if(!best || r.totalYen < best.totalYen || (r.totalYen===best.totalYen && r.priceYen < best.priceYen)) best = r;
+  }
+  return best;
+}
+function rowLo(r){ return (r.totalMinYen!=null ? r.totalMinYen : r.totalYen); }
+function rowHi(r){ return (r.totalMaxYen!=null ? r.totalMaxYen : r.totalYen); }
+
+/* 換算値の主表示テキスト */
+function convertedText(r){
+  if(r.convKind==='weight' && r.per100gYen!=null){
+    return '100gあたり約' + yen(r.per100gYen) + '円';
+  }
+  if(r.perPieceMinYen!=null && r.perPieceMaxYen!=null){
+    return '約' + yen(Math.floor(r.perPieceMinYen)) + '〜' + yen(Math.ceil(r.perPieceMaxYen)) + '円／' + r.unitLabel;
+  }
+  if(r.perPieceYen!=null){
+    return '約' + yen(r.perPieceYen) + '円／' + r.unitLabel;
+  }
+  return '¥' + yen(r.priceYen) + '（' + r.unit + '）';
+}
+
+/*
+ * 選択品目の店舗別集計。
+ * 戻り値: { full:[...], partial:[...] }
+ * full の各要素: {store, rows:Map itemId->row, lo, hi, dispLo, dispHi, payTotal, estCount, estHeavy, rank, tied, badge}
+ * 区間は未丸め合計で判定し、表示は下限切り捨て・上限切り上げ（外向き丸め）。
+ * 判定不可ルール: 区間が重なる、または端同士の差が5円未満、または安い側の合計（区間中央）の5%未満。
+ */
+function computeComparison(itemIds){
+  const stores = DATA.stores;
+  const full = [], partial = [];
+  for(const st of stores){
+    const rows = {};
+    let missing = [];
+    for(const iid of itemIds){
+      const r = repRow(st.id, iid);
+      if(r) rows[iid] = r; else missing.push(iid);
+    }
+    const foundIds = Object.keys(rows);
+    if(foundIds.length===0) continue;
+    let lo=0, hi=0, pay=0, est=0;
+    for(const iid of foundIds){
+      const r = rows[iid];
+      lo += rowLo(r); hi += rowHi(r); pay += r.priceYen;
+      if(isEstimate(r)) est++;
+    }
+    const entry = {
+      store: st, rows, missing,
+      lo, hi, dispLo: Math.floor(lo), dispHi: Math.ceil(hi),
+      payTotal: pay, estCount: est, realCount: foundIds.length - est,
+      estHeavy: foundIds.length>0 && est > foundIds.length/2,
+      rank: null, tied: false, badge: false
+    };
+    if(missing.length===0) full.push(entry); else partial.push(entry);
+  }
+  // 順位付け（全品目そろった店舗のみ）
+  const sorted = [...full].sort((a,b)=> (a.lo-b.lo) || (a.hi-b.hi));
+  const groups = [];
+  for(const e of sorted){
+    const g = groups[groups.length-1];
+    if(g && !distinguishable(g[g.length-1], e)) g.push(e);
+    else groups.push([e]);
+  }
+  let rank = 1;
+  groups.forEach((g, gi)=>{
+    for(const e of g){
+      e.tied = g.length>1;
+      e.badge = (gi===0);
+      e.rank = (!e.tied && !e.estHeavy) ? rank : null;
+    }
+    rank += g.length;
+  });
+  partial.sort((a,b)=> (b.rows && Object.keys(b.rows).length) - Object.keys(a.rows).length || a.lo - b.lo);
+  return { full: sorted, partial };
+}
+/* a の方が安い側に並んでいる前提で、a と b が区別できるか */
+function distinguishable(a, b){
+  const gap = b.lo - a.hi;
+  const midA = (a.lo + a.hi) / 2;
+  return gap >= 5 && gap >= midA * 0.05;
+}
+
+/* 単品の店舗別価格行（comparable を先に、totalYen 昇順） */
+function singleItemRows(itemId){
+  const rows = DATA.itemPrices.filter(r=>r.itemId===itemId);
+  const comp = rows.filter(r=>r.comparable).sort((a,b)=> (a.totalYen-b.totalYen) || (a.priceYen-b.priceYen));
+  const ref = rows.filter(r=>!r.comparable);
+  return { comp, ref };
+}
+
+/* 日付ユーティリティ */
+function parseDate(s){ if(!s) return null; const p=s.split('-').map(Number); return new Date(p[0], p[1]-1, p[2]); }
+function todayLocal(){ const n=new Date(); return new Date(n.getFullYear(), n.getMonth(), n.getDate()); }
+function diffDays(a, b){ return Math.round((a - b) / 86400000); }
+function dealState(deal){
+  const t = todayLocal();
+  const start = parseDate(deal.startDate), end = parseDate(deal.endDate);
+  if(!start || !end) return { kind:'nodate', label:'期間はチラシで確認' };
+  const until = diffDays(start, t), left = diffDays(end, t);
+  if(until > 0) return { kind:'upcoming', label: until + '日後開始', until, left };
+  if(left < 0) return { kind:'ended', label:'終了', until, left };
+  if(left === 0) return { kind:'soon', label:'本日まで', until, left };
+  if(left <= 2) return { kind:'soon', label:'あと' + left + '日・終了間近', until, left };
+  return { kind:'active', label:'あと' + left + '日', until, left };
+}
+
+/* ===== 状態・保存（localStorage） ===== */
+const LS = { pay:'ksa.payments.v1', bm:'ksa.bookmarks.v1', fav:'ksa.favorites.v1', memo:'ksa.memo.v1' };
+function lsGet(key, fallback){
+  try{ const v = localStorage.getItem(key); return v ? JSON.parse(v) : fallback; }catch(e){ return fallback; }
+}
+function lsSet(key, val){ try{ localStorage.setItem(key, JSON.stringify(val)); }catch(e){} }
+let bookmarks = new Set();
+let favorites = new Set();
+let memoItems = [];
+const selected = new Set();
+
+function rewardLines(payTotal){
+  if(!MY_PAYMENTS.length || !payTotal) return '';
+  return MY_PAYMENTS.map(p=>{
+    const pts = Math.floor(payTotal * (Number(p.rate)||0) / 100);
+    return '<div>💳 ' + esc(p.name) + '（' + esc(String(p.rate)) + '%）なら約' + yen(pts) + '円分還元見込み</div>';
+  }).join('');
+}
+function esc(s){
+  return String(s==null?'':s).replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+function itemName(iid){
+  const c = DATA.catalog.find(x=>x.id===iid);
+  return c ? c.name : iid;
+}
+</script>
+<script>
+/* ===== 画面描画（ブラウザのみ） ===== */
+if (typeof document !== 'undefined') {
+
+const CAT_ORDER = ['野菜・果物','肉類','食品','日用品'];
+const $ = sel => document.querySelector(sel);
+
+function renderCatalog(){
+  const area = $('#catalogArea');
+  let html = '<h2 class="sec">🥬 品目を選んで価格比較</h2>';
+  html += '<p class="note">比べたい品目をタップしてください（複数選択可）。2品目以上選ぶと、お店ごとの合計目安も比べられます。</p>';
+  for(const cat of CAT_ORDER){
+    const items = DATA.catalog.filter(c=>c.category===cat);
+    if(!items.length) continue;
+    html += '<div class="cat-label">' + esc(cat) + '</div><div class="grid">';
+    for(const c of items){
+      html += '<button class="item-btn' + (selected.has(c.id)?' sel':'') + '" data-item="' + esc(c.id) + '">'
+        + '<span class="ic">' + esc(c.icon) + '</span>'
+        + '<span class="nm">' + esc(c.name) + '</span>'
+        + '<span class="un">' + esc(c.unit) + 'あたり</span></button>';
+    }
+    html += '</div>';
+  }
+  area.innerHTML = html;
+  area.querySelectorAll('.item-btn').forEach(b=>{
+    b.addEventListener('click', ()=>{
+      const id = b.getAttribute('data-item');
+      if(selected.has(id)) selected.delete(id); else selected.add(id);
+      renderCatalog(); renderSelBar(); renderCompare();
+    });
+  });
+}
+function renderSelBar(){
+  const bar = $('#selBar');
+  if(selected.size===0){ bar.innerHTML = ''; return; }
+  let html = [...selected].map(id=>'<span class="chip">' + esc(itemName(id)) + '<button data-un="' + esc(id) + '" aria-label="外す">×</button></span>').join('');
+  html += '<button class="btn small" id="selClear">すべて外す</button>';
+  html += '<button class="btn small" id="selToMemo">選択中を買い物メモに追加</button>';
+  bar.innerHTML = html;
+  bar.querySelectorAll('[data-un]').forEach(b=>b.addEventListener('click', ()=>{
+    selected.delete(b.getAttribute('data-un'));
+    renderCatalog(); renderSelBar(); renderCompare();
+  }));
+  $('#selClear').addEventListener('click', ()=>{ selected.clear(); renderCatalog(); renderSelBar(); renderCompare(); });
+  $('#selToMemo').addEventListener('click', ()=>{
+    let added = 0;
+    for(const id of selected){
+      const nm = itemName(id);
+      if(!memoItems.some(m=>m.name===nm)){ memoItems.push({ id:'m'+Date.now()+'_'+id, name:nm, done:false }); added++; }
+    }
+    lsSet(LS.memo, memoItems); renderMemo();
+    alert(added ? '買い物メモに追加しました' : '選択中の品目はすでにメモにあります');
+  });
+}
+function kindCounts(rows){
+  let real=0, cnt=0, est=0;
+  for(const iid in rows){
+    const r = rows[iid];
+    if(r.convKind==='count') cnt++; else if(isEstimate(r)) est++; else real++;
+  }
+  return { real, cnt, est };
+}
+function breakdownHtml(entry, itemIds){
+  let html = '<div class="breakdown">';
+  for(const iid of itemIds){
+    const r = entry.rows[iid];
+    if(!r) continue;
+    html += '<div class="row"><span class="l">' + esc(itemName(iid)) + '：' + esc(convertedText(r))
+      + '（' + esc(kindTag(r)) + '）</span><span class="r">元 ' + '¥' + yen(r.priceYen) + '／' + esc(r.unit) + '</span></div>';
+  }
+  const kc = kindCounts(entry.rows);
+  html += '<div class="row"><span class="l">換算の内訳</span><span class="r">実価格' + kc.real + '品目／個数明記' + kc.cnt + '品目／推定換算' + kc.est + '品目</span></div>';
+  html += '</div>';
+  return html;
+}
+function renderCompare(){
+  const area = $('#compareArea');
+  const ids = [...selected];
+  if(ids.length===0){
+    area.innerHTML = '<div class="empty">品目を選ぶと、お店ごとの価格比較がここに表示されます。</div>';
+    return;
+  }
+  if(ids.length===1){ renderSingle(ids[0], area); return; }
+  const { full, partial } = computeComparison(ids);
+  let html = '<h2 class="sec">📊 ' + ids.map(itemName).map(esc).join('・') + ' の合計比較</h2>';
+  html += '<p class="note">「各1個（基準単位）あたり換算の合計目安」です。袋の個数などに幅がある価格は区間（〜）で表示し、区間が重なる・差がわずかなお店同士は順位を付けず「同程度・順位判定不可」としています。合計は未丸めの値から計算しています。レジで実際に払う額は下の「実支払額」をご覧ください。</p>';
+  if(!full.length && !partial.length){
+    html += '<div class="empty">比較できる価格がありませんでした。</div>';
+  }
+  for(const e of full){
+    html += '<div class="card' + (e.estHeavy?' est':'') + '">';
+    html += '<div class="store-name">';
+    if(e.rank) html += '<span class="rank">' + e.rank + '</span>';
+    else if(e.tied) html += '<span class="rank none">判定不可</span>';
+    else html += '<span class="rank none">参考</span>';
+    html += esc(e.store.name);
+    if(e.badge) html += '<span class="badge best">🏆 換算上の最安候補</span>';
+    if(e.estHeavy) html += '<span class="badge est">推定中心のため参考表示</span>';
+    if(e.tied) html += '<span class="badge ref">同程度・順位判定不可</span>';
+    html += '</div>';
+    html += '<div class="total-line">各1個あたり換算の合計目安</div>';
+    html += '<div class="total-yen">¥' + yen(e.dispLo) + (e.dispHi!==e.dispLo ? ' 〜 ¥' + yen(e.dispHi) : '') + '</div>';
+    html += breakdownHtml(e, ids);
+    html += '<div class="pay-line">購入単位での実支払額：<span class="amt">¥' + yen(e.payTotal) + '</span><small>（内訳は上の元の価格の合計）</small></div>';
+    const rw = rewardLines(e.payTotal);
+    if(rw) html += '<div class="reward">' + rw + '</div>';
+    html += '</div>';
+  }
+  if(partial.length){
+    html += '<h2 class="sec">一部だけそろうお店（参考）</h2>';
+    html += '<p class="note">選んだ品目の一部しか価格がないお店です。合計の順位には入れていません。</p>';
+    for(const e of partial){
+      html += '<div class="card">';
+      html += '<div class="store-name">' + esc(e.store.name) + '</div>';
+      html += '<div class="total-line">そろった ' + Object.keys(e.rows).length + '品目分の合計目安</div>';
+      html += '<div class="total-yen">¥' + yen(e.dispLo) + (e.dispHi!==e.dispLo ? ' 〜 ¥' + yen(e.dispHi) : '') + '</div>';
+      html += breakdownHtml(e, ids);
+      html += '<div class="pay-line">購入単位での実支払額（そろった分）：<span class="amt">¥' + yen(e.payTotal) + '</span></div>';
+      const rw = rewardLines(e.payTotal);
+      if(rw) html += '<div class="reward">' + rw + '</div>';
+      html += '<div class="missing">価格なし：' + e.missing.map(itemName).map(esc).join('、') + '</div>';
+      html += '</div>';
+    }
+  }
+  area.innerHTML = html;
+}
+function renderSingle(itemId, area){
+  const { comp, ref } = singleItemRows(itemId);
+  const cat = DATA.catalog.find(c=>c.id===itemId);
+  let html = '<h2 class="sec">' + esc(cat.icon) + ' ' + esc(cat.name) + '（' + esc(cat.unit) + 'あたり）の価格</h2>';
+  if(!comp.length && !ref.length){
+    html += '<div class="empty">この品目の価格はまだ収集できていません。</div>';
+    area.innerHTML = html; return;
+  }
+  let bestStore = null;
+  if(comp.length){
+    let min = Infinity;
+    for(const r of comp){ if(r.totalYen < min){ min = r.totalYen; bestStore = r.storeId; } }
+  }
+  for(const r of comp){
+    html += '<div class="card">';
+    html += '<div class="store-name">' + esc(r.storeName);
+    if(r.storeId===bestStore) html += '<span class="badge best">🏆 換算上の最安候補</span>';
+    if(r.specDiff) html += '<span class="badge spec">同一規格ではない目安</span>';
+    html += '</div>';
+    html += '<div class="total-yen" style="margin-top:6px;">' + esc(convertedText(r)) + '</div>';
+    html += '<div class="kv"><span class="k">商品：</span>' + esc(r.productName) + '<br>'
+      + '<span class="k">元の価格：</span>' + esc(r.priceText) + '（' + esc(r.unit) + '）<br>'
+      + '<span class="k">区分：</span>' + esc(kindTag(r))
+      + (r.periodText ? '<br><span class="k">期間：</span>' + esc(r.periodText) : '')
+      + '</div>';
+    if(r.convNote) html += '<p class="note" style="margin:6px 0 0;">' + esc(r.convNote) + '</p>';
+    const rep = repRow(r.storeId, itemId);
+    if(rep === r){
+      const rw = rewardLines(r.priceYen);
+      if(rw) html += '<div class="reward">' + rw + '</div>';
+    }
+    if(r.sourceUrl) html += '<div class="links"><a href="' + esc(r.sourceUrl) + '" target="_blank" rel="noopener">元のチラシを見る</a></div>';
+    html += '</div>';
+  }
+  if(ref.length){
+    html += '<h2 class="sec">参考価格（合計には入りません）</h2>';
+    for(const r of ref){
+      html += '<div class="card">';
+      html += '<div class="store-name">' + esc(r.storeName);
+      if(r.specDiff) html += '<span class="badge spec">同一規格ではない目安</span>';
+      html += '</div>';
+      html += '<div class="kv"><span class="k">商品：</span>' + esc(r.productName) + '<br>'
+        + '<span class="k">価格：</span>' + esc(r.priceText) + '（' + esc(r.unit) + '）</div>';
+      if(r.convNote) html += '<p class="note" style="margin:6px 0 0;">理由：' + esc(r.convNote) + '</p>';
+      html += '</div>';
+    }
+  }
+  area.innerHTML = html;
+}
+function renderDeals(){
+  const area = $('#dealsArea');
+  const onlyBm = $('#bmOnly').checked;
+  const order = { active:0, soon:0, upcoming:1, nodate:2, ended:3 };
+  let deals = DATA.deals.map(dl=>({ dl, st: dealState(dl) }));
+  deals.sort((a,b)=>{
+    const oa = order[a.st.kind], ob = order[b.st.kind];
+    if(oa!==ob) return oa-ob;
+    if(a.st.kind==='active' || a.st.kind==='soon') return (a.st.left??999)-(b.st.left??999);
+    if(a.st.kind==='upcoming') return (a.st.until??999)-(b.st.until??999);
+    if(a.st.kind==='ended') return (b.st.left??0)-(a.st.left??0);
+    return 0;
+  });
+  if(onlyBm) deals = deals.filter(x=>bookmarks.has(x.dl.dealKey));
+  if(!deals.length){
+    area.innerHTML = '<div class="empty">' + (onlyBm ? 'ブックマークしたチラシがありません。' : 'チラシがありません。') + '</div>';
+    return;
+  }
+  let html = '';
+  for(const { dl, st } of deals){
+    const isBm = bookmarks.has(dl.dealKey);
+    html += '<div class="card">';
+    html += '<div class="deal-head"><div><div class="deal-title">' + esc(dl.title) + '</div>'
+      + '<div class="deal-store">' + esc(dl.storeLabel) + '</div></div>'
+      + '<button class="icon-btn' + (isBm?' on':'') + '" data-bm="' + esc(dl.dealKey) + '" aria-label="ブックマーク">' + (isBm?'★':'☆') + '</button></div>';
+    html += '<div style="margin-top:6px;">';
+    if(st.kind==='soon') html += '<span class="badge soon">' + esc(st.label) + '</span> ';
+    else if(st.kind==='upcoming') html += '<span class="badge upcoming">予告：' + esc(st.label) + '</span> ';
+    else if(st.kind==='ended') html += '<span class="badge ref">終了</span> ';
+    else if(st.kind==='active') html += '<span class="badge ref">' + esc(st.label) + '</span> ';
+    html += '<span class="note">' + esc(dl.periodText || '') + '</span></div>';
+    if(dl.highlights && dl.highlights.length){
+      html += '<ul class="hl">' + dl.highlights.slice(0,5).map(h=>'<li><span>' + esc(h.name) + '</span><span class="p">' + esc(h.priceText) + '</span></li>').join('') + '</ul>';
+    }
+    if(dl.members && dl.members.length){
+      html += '<div class="links">' + dl.members.map(m=>'<a href="' + esc(m.sourceUrl) + '" target="_blank" rel="noopener">チラシを見る（' + esc(m.storeName) + '）</a>').join('') + '</div>';
+    }
+    html += '</div>';
+  }
+  area.innerHTML = html;
+  area.querySelectorAll('[data-bm]').forEach(b=>b.addEventListener('click', ()=>{
+    const k = b.getAttribute('data-bm');
+    if(bookmarks.has(k)) bookmarks.delete(k); else bookmarks.add(k);
+    lsSet(LS.bm, [...bookmarks]); renderDeals();
+  }));
+}
+function statusLabel(s){
+  if(s==='comparable') return '価格比較の対象';
+  if(s==='no_listing') return 'トクバイにチラシ掲載なし（価格比較の対象外）';
+  if(s==='paused') return '一時対象外';
+  return s || '';
+}
+function renderStores(){
+  const area = $('#storesArea');
+  const onlyFav = $('#favOnly').checked;
+  let stores = DATA.stores;
+  if(onlyFav) stores = stores.filter(s=>favorites.has(s.id));
+  if(!stores.length){
+    area.innerHTML = '<div class="empty">' + (onlyFav ? 'お気に入りのお店がありません。' : 'お店がありません。') + '</div>';
+    return;
+  }
+  const payByStore = {};
+  for(const p of DATA.payments) payByStore[p.storeId] = p.methods;
+  let html = '';
+  for(const s of stores){
+    const isFav = favorites.has(s.id);
+    html += '<div class="card">';
+    html += '<div class="deal-head"><div class="store-name">' + esc(s.name) + '</div>'
+      + '<button class="icon-btn' + (isFav?' on':'') + '" data-fav="' + esc(s.id) + '" aria-label="お気に入り">' + (isFav?'★':'☆') + '</button></div>';
+    html += '<div class="kv"><span class="k">エリア：</span>' + esc(s.area) + '（' + esc(s.category) + '）<br>'
+      + '<span class="k">住所：</span>' + esc(s.address) + '<br>'
+      + '<span class="k">営業時間：</span>' + esc(s.hours) + '<br>'
+      + '<span class="k">掲載チラシ：</span>' + (s.dealCount||0) + '件<br>'
+      + '<span class="k">状態：</span>' + esc(statusLabel(s.status)) + '</div>';
+    const methods = payByStore[s.id];
+    if(methods && methods.length){
+      html += '<div style="margin-top:8px;"><strong style="font-size:.85rem;">店舗ポイント・割引</strong>';
+      for(const m of methods){
+        html += '<div class="pay-method"><span class="m-head">' + esc(m.method) + '</span>：<span class="rate">' + esc(m.rateText) + '</span>'
+          + (m.note ? '<br><span class="note">' + esc(m.note) + '</span>' : '') + '</div>';
+      }
+      html += '</div>';
+    }
+    if(s.sourceUrl) html += '<div class="links"><a href="' + esc(s.sourceUrl) + '" target="_blank" rel="noopener">トクバイの店舗ページ</a></div>';
+    html += '</div>';
+  }
+  area.innerHTML = html;
+  area.querySelectorAll('[data-fav]').forEach(b=>b.addEventListener('click', ()=>{
+    const k = b.getAttribute('data-fav');
+    if(favorites.has(k)) favorites.delete(k); else favorites.add(k);
+    lsSet(LS.fav, [...favorites]); renderStores();
+  }));
+}
+function renderMyPayments(){
+  const el = $('#myPayList');
+  if(!MY_PAYMENTS.length){
+    el.innerHTML = '<p class="note">まだ登録がありません。下のフォームから追加してください。</p>';
+  } else {
+    el.innerHTML = MY_PAYMENTS.map((p,i)=>'<div class="saved-pay"><span>' + esc(p.name) + '</span><span class="rt">' + esc(String(p.rate)) + '%</span>'
+      + '<button class="btn small danger del" data-delpay="' + i + '">削除</button></div>').join('');
+    el.querySelectorAll('[data-delpay]').forEach(b=>b.addEventListener('click', ()=>{
+      MY_PAYMENTS.splice(Number(b.getAttribute('data-delpay')), 1);
+      lsSet(LS.pay, MY_PAYMENTS); renderMyPayments(); renderCompare();
+    }));
+  }
+}
+function renderMemo(){
+  const el = $('#memoList');
+  if(!memoItems.length){
+    el.innerHTML = '<p class="note">メモはまだありません。</p>';
+  } else {
+    el.innerHTML = memoItems.map(m=>'<div class="memo-item"><input type="checkbox" data-memo-check="' + esc(m.id) + '"' + (m.done?' checked':'') + '>'
+      + '<span class="' + (m.done?'done':'') + '">' + esc(m.name) + '</span>'
+      + '<button class="btn small danger del" data-memo-del="' + esc(m.id) + '">削除</button></div>').join('');
+    el.querySelectorAll('[data-memo-check]').forEach(c=>c.addEventListener('change', ()=>{
+      const m = memoItems.find(x=>x.id===c.getAttribute('data-memo-check'));
+      if(m){ m.done = c.checked; lsSet(LS.memo, memoItems); renderMemo(); }
+    }));
+    el.querySelectorAll('[data-memo-del]').forEach(b=>b.addEventListener('click', ()=>{
+      memoItems = memoItems.filter(x=>x.id!==b.getAttribute('data-memo-del'));
+      lsSet(LS.memo, memoItems); renderMemo();
+    }));
+  }
+}
+function switchView(name){
+  document.querySelectorAll('.view').forEach(v=>v.classList.remove('active'));
+  $('#view-' + name).classList.add('active');
+  document.querySelectorAll('nav.tabs button').forEach(b=>b.classList.toggle('active', b.getAttribute('data-view')===name));
+  window.scrollTo(0,0);
+}
+function init(){
+  bookmarks = new Set(lsGet(LS.bm, []));
+  favorites = new Set(lsGet(LS.fav, []));
+  memoItems = lsGet(LS.memo, []);
+  MY_PAYMENTS = lsGet(LS.pay, []);
+  fetch('data.json')
+    .then(r=>{ if(!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+    .then(d=>{
+      DATA = d;
+      const upd = d.lastFetchedAt ? new Date(d.lastFetchedAt).toLocaleString('ja-JP') : '';
+      $('#updatedAt').textContent = '南大井・大森・大井町エリア ／ データ更新：' + upd;
+      renderCatalog(); renderSelBar(); renderCompare();
+      renderDeals(); renderStores(); renderMyPayments(); renderMemo();
+    })
+    .catch(e=>{
+      $('#updatedAt').textContent = 'データの読み込みに失敗しました';
+      $('#compareArea').innerHTML = '<div class="err">データを読み込めませんでした。通信環境を確認して、ページを再読み込みしてください。</div>';
+    });
+  document.querySelectorAll('nav.tabs button').forEach(b=>b.addEventListener('click', ()=>switchView(b.getAttribute('data-view'))));
+  $('#bmOnly').addEventListener('change', renderDeals);
+  $('#favOnly').addEventListener('change', renderStores);
+  $('#payAdd').addEventListener('click', ()=>{
+    const name = $('#payName').value.trim();
+    const rate = parseFloat($('#payRate').value);
+    if(!name){ alert('支払い方法の名前を入力してください'); return; }
+    if(isNaN(rate) || rate < 0 || rate > 100){ alert('還元率（%）を 0〜100 で入力してください'); return; }
+    MY_PAYMENTS.push({ name, rate });
+    lsSet(LS.pay, MY_PAYMENTS);
+    $('#payName').value = ''; $('#payRate').value = '';
+    renderMyPayments(); renderCompare();
+  });
+  const addMemo = ()=>{
+    const v = $('#memoInput').value.trim();
+    if(!v) return;
+    memoItems.push({ id:'m'+Date.now(), name:v, done:false });
+    lsSet(LS.memo, memoItems);
+    $('#memoInput').value = '';
+    renderMemo();
+  };
+  $('#memoAdd').addEventListener('click', addMemo);
+  $('#memoInput').addEventListener('keydown', e=>{ if(e.key==='Enter') addMemo(); });
+}
+init();
+}
+</script>
+</body>
+</html>
