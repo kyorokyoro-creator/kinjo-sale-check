@@ -184,6 +184,7 @@ nav.tabs button.active{color:var(--green-dark); font-weight:700;}
 <footer>
   <p>価格はトクバイのチラシから収集した参考情報です。実際の店頭価格・在庫と異なる場合があります。お出かけ前に各店舗のチラシでご確認ください。</p>
   <p>「1個あたり」などの換算値は目安です。袋入りの個数など、チラシに明記されていない前提を使って換算している価格には「推定換算」と表示しています。換算の前提が異なる場合、実際の割安さは表示と前後することがあります。</p>
+  <p>「○/○のみ」「本日のみ」と表示された価格は、その日だけの特売です。未来の日付のものは予告として分け、今日の価格比較には入れていません。魚（特売）は種類・単位が揃わないため、換算せずチラシ表記のまま一覧表示しています。</p>
   <p>このページは個人が作成した非公式の情報まとめです。各店舗・サービスとは関係ありません。</p>
 </footer>
 <nav class="tabs">
@@ -210,11 +211,53 @@ function kindTag(r){
 }
 function isEstimate(r){ return EST_KINDS.has(r.convKind); }
 
-/* 店舗×品目の代表行：comparable=true のうち totalYen 最小 */
-function repRow(storeId, itemId){
+/* 日付限定価格（○日限り・日替わり等）。行に dateLimited=true と validDate（YYYY-MM-DD）が付き、
+ * startDate=endDate=validDate になっている。旧データにはこのフィールドが無いので、
+ * その場合は通常行として扱う（後方互換）。 */
+function todayStr(){
+  const n = new Date();
+  const p = x => String(x).padStart(2,'0');
+  return n.getFullYear() + '-' + p(n.getMonth()+1) + '-' + p(n.getDate());
+}
+/* 'normal'（通常行）| 'today'（本日のみ）| 'future'（未来の日付限定＝予告）| 'past'（過ぎた日付限定＝表示しない） */
+function rowDayState(r, today){
+  if(!r || !r.dateLimited || !r.validDate) return 'normal';
+  const t = today || todayStr();
+  if(r.validDate === t) return 'today';
+  return r.validDate > t ? 'future' : 'past';
+}
+const WEEKDAYS = ['日','月','火','水','木','金','土'];
+/* '2026-12-12' -> '12/12(土)のみ' */
+function dateOnlyLabel(validDate){
+  const d = parseDate(validDate);
+  if(!d) return '';
+  return (d.getMonth()+1) + '/' + d.getDate() + '(' + WEEKDAYS[d.getDay()] + ')のみ';
+}
+/* 日付限定行の表示ラベル（通常行は空文字） */
+function dateLimitedLabel(r, today){
+  const st = rowDayState(r, today);
+  if(st==='today') return '本日のみ';
+  if(st==='future' || st==='past') return dateOnlyLabel(r.validDate);
+  return '';
+}
+/* チラシハイライトの日付限定ラベル（無ければ空文字） */
+function highlightDateLabel(h){
+  return (h && h.dateLimited && h.validDate) ? dateOnlyLabel(h.validDate) : '';
+}
+/* 魚（特売）: 魚種・部位・単位が揃わないため換算・合計比較に入れない品目 */
+function isFishItem(itemId){
+  const c = (DATA && DATA.catalog) ? DATA.catalog.find(x=>x.id===itemId) : null;
+  return !!c && (c.category==='鮮魚' || c.id==='fish');
+}
+
+/* 店舗×品目の代表行：comparable=true のうち totalYen 最小。
+ * 未来の日付限定（予告）と過ぎた日付限定は今日の価格として使わない。本日のみの行は使う。 */
+function repRow(storeId, itemId, today){
   let best = null;
   for(const r of DATA.itemPrices){
     if(r.storeId!==storeId || r.itemId!==itemId || !r.comparable) continue;
+    const ds = rowDayState(r, today);
+    if(ds==='future' || ds==='past') continue;
     if(!best || r.totalYen < best.totalYen || (r.totalYen===best.totalYen && r.priceYen < best.priceYen)) best = r;
   }
   return best;
@@ -243,14 +286,15 @@ function convertedText(r){
  * 区間は未丸め合計で判定し、表示は下限切り捨て・上限切り上げ（外向き丸め）。
  * 判定不可ルール: 区間が重なる、または端同士の差が5円未満、または安い側の合計（区間中央）の5%未満。
  */
-function computeComparison(itemIds){
+function computeComparison(itemIds, today){
+  itemIds = itemIds.filter(iid=>!isFishItem(iid));   // 魚（特売）は合計比較に入れない
   const stores = DATA.stores;
   const full = [], partial = [];
   for(const st of stores){
     const rows = {};
     let missing = [];
     for(const iid of itemIds){
-      const r = repRow(st.id, iid);
+      const r = repRow(st.id, iid, today);
       if(r) rows[iid] = r; else missing.push(iid);
     }
     const foundIds = Object.keys(rows);
@@ -297,12 +341,36 @@ function distinguishable(a, b){
   return gap >= 5 && gap >= midA * 0.05;
 }
 
-/* 単品の店舗別価格行（comparable を先に、totalYen 昇順） */
-function singleItemRows(itemId){
+/* 単品の店舗別価格行（comparable を先に、totalYen 昇順）。
+ * 未来の日付限定は upcoming（予告）へ分け、過ぎた日付限定は表示しない。本日のみは通常どおり含める。 */
+function singleItemRows(itemId, today){
   const rows = DATA.itemPrices.filter(r=>r.itemId===itemId);
-  const comp = rows.filter(r=>r.comparable).sort((a,b)=> (a.totalYen-b.totalYen) || (a.priceYen-b.priceYen));
-  const ref = rows.filter(r=>!r.comparable);
-  return { comp, ref };
+  const current = [], upcoming = [];
+  for(const r of rows){
+    const ds = rowDayState(r, today);
+    if(ds==='past') continue;
+    if(ds==='future') upcoming.push(r);
+    else current.push(r);
+  }
+  const comp = current.filter(r=>r.comparable).sort((a,b)=> (a.totalYen-b.totalYen) || (a.priceYen-b.priceYen));
+  const ref = current.filter(r=>!r.comparable);
+  upcoming.sort((a,b)=> a.validDate<b.validDate ? -1 : a.validDate>b.validDate ? 1 : a.priceYen-b.priceYen);
+  return { comp, ref, upcoming };
+}
+
+/* 魚（特売）の一覧行。過ぎた日付限定は除き、店舗名→価格の順。
+ * 未来の日付限定は予告として含め、表示側でラベルを付ける。 */
+function fishRows(itemId, today){
+  const rows = DATA.itemPrices.filter(r=>r.itemId===itemId && rowDayState(r, today)!=='past');
+  rows.sort((a,b)=> a.storeName<b.storeName ? -1 : a.storeName>b.storeName ? 1 : a.priceYen-b.priceYen);
+  return rows;
+}
+/* 魚の有効期間表示 */
+function fishPeriodText(r){
+  if(r.dateLimited && r.validDate) return dateOnlyLabel(r.validDate);
+  if(r.periodText) return r.periodText;
+  if(r.startDate && r.endDate) return r.startDate + '〜' + r.endDate;
+  return 'チラシで確認';
 }
 
 /* 日付ユーティリティ */
@@ -362,22 +430,26 @@ function itemName(iid){
 /* ===== 画面描画（ブラウザのみ） ===== */
 if (typeof document !== 'undefined') {
 
-const CAT_ORDER = ['野菜・果物','肉類','食品','日用品'];
+const CAT_ORDER = ['野菜・果物','肉類','鮮魚','食品','日用品'];
 const $ = sel => document.querySelector(sel);
 
 function renderCatalog(){
   const area = $('#catalogArea');
   let html = '<h2 class="sec">🥬 品目を選んで価格比較</h2>';
   html += '<p class="note">比べたい品目をタップしてください（複数選択可）。2品目以上選ぶと、お店ごとの合計目安も比べられます。</p>';
-  for(const cat of CAT_ORDER){
+  // 既知カテゴリの順に並べ、未知のカテゴリが来ても落とさず後ろに付ける
+  const cats = [...CAT_ORDER, ...DATA.catalog.map(c=>c.category).filter((c,i,a)=>!CAT_ORDER.includes(c) && a.indexOf(c)===i)];
+  for(const cat of cats){
     const items = DATA.catalog.filter(c=>c.category===cat);
     if(!items.length) continue;
     html += '<div class="cat-label">' + esc(cat) + '</div><div class="grid">';
     for(const c of items){
+      // 魚は換算しないので「○○あたり」ではなく単位表記をそのまま出す
+      const un = isFishItem(c.id) ? esc(c.unit || '特売一覧') : esc(c.unit) + 'あたり';
       html += '<button class="item-btn' + (selected.has(c.id)?' sel':'') + '" data-item="' + esc(c.id) + '">'
         + '<span class="ic">' + esc(c.icon) + '</span>'
         + '<span class="nm">' + esc(c.name) + '</span>'
-        + '<span class="un">' + esc(c.unit) + 'あたり</span></button>';
+        + '<span class="un">' + un + '</span></button>';
     }
     html += '</div>';
   }
@@ -425,8 +497,11 @@ function breakdownHtml(entry, itemIds){
   for(const iid of itemIds){
     const r = entry.rows[iid];
     if(!r) continue;
+    const dl = dateLimitedLabel(r);   // 合計に入るのは通常行か本日のみなので、付くのは「本日のみ」
     html += '<div class="row"><span class="l">' + esc(itemName(iid)) + '：' + esc(convertedText(r))
-      + '（' + esc(kindTag(r)) + '）</span><span class="r">元 ' + '¥' + yen(r.priceYen) + '／' + esc(r.unit) + '</span></div>';
+      + '（' + esc(kindTag(r)) + '）'
+      + (dl ? ' <span class="badge soon">' + esc(dl) + '</span>' : '')
+      + '</span><span class="r">元 ' + '¥' + yen(r.priceYen) + '／' + esc(r.unit) + '</span></div>';
   }
   const kc = kindCounts(entry.rows);
   html += '<div class="row"><span class="l">換算の内訳</span><span class="r">実価格' + kc.real + '品目／個数明記' + kc.cnt + '品目／推定換算' + kc.est + '品目</span></div>';
@@ -440,10 +515,19 @@ function renderCompare(){
     area.innerHTML = '<div class="empty">品目を選ぶと、お店ごとの価格比較がここに表示されます。</div>';
     return;
   }
-  if(ids.length===1){ renderSingle(ids[0], area); return; }
+  // 魚（特売）は合計比較に入れず、一覧として併記する
+  const fishIds = ids.filter(isFishItem);
+  const normalIds = ids.filter(id=>!isFishItem(id));
+  let html = '';
+  if(normalIds.length===1) html += renderSingle(normalIds[0]);
+  else if(normalIds.length>=2) html += renderTotals(normalIds);
+  for(const fid of fishIds) html += renderFishList(fid);
+  area.innerHTML = html;
+}
+function renderTotals(ids){
   const { full, partial } = computeComparison(ids);
   let html = '<h2 class="sec">📊 ' + ids.map(itemName).map(esc).join('・') + ' の合計比較</h2>';
-  html += '<p class="note">「各1個（基準単位）あたり換算の合計目安」です。袋の個数などに幅がある価格は区間（〜）で表示し、区間が重なる・差がわずかなお店同士は順位を付けず「同程度・順位判定不可」としています。合計は未丸めの値から計算しています。レジで実際に払う額は下の「実支払額」をご覧ください。</p>';
+  html += '<p class="note">「各1個（基準単位）あたり換算の合計目安」です。袋の個数などに幅がある価格は区間（〜）で表示し、区間が重なる・差がわずかなお店同士は順位を付けず「同程度・順位判定不可」としています。合計は未丸めの値から計算しています。「本日のみ」と付いた価格は今日だけの特売です。レジで実際に払う額は下の「実支払額」をご覧ください。</p>';
   if(!full.length && !partial.length){
     html += '<div class="empty">比較できる価格がありませんでした。</div>';
   }
@@ -482,15 +566,15 @@ function renderCompare(){
       html += '</div>';
     }
   }
-  area.innerHTML = html;
+  return html;
 }
-function renderSingle(itemId, area){
-  const { comp, ref } = singleItemRows(itemId);
+function renderSingle(itemId){
+  const { comp, ref, upcoming } = singleItemRows(itemId);
   const cat = DATA.catalog.find(c=>c.id===itemId);
   let html = '<h2 class="sec">' + esc(cat.icon) + ' ' + esc(cat.name) + '（' + esc(cat.unit) + 'あたり）の価格</h2>';
-  if(!comp.length && !ref.length){
+  if(!comp.length && !ref.length && !upcoming.length){
     html += '<div class="empty">この品目の価格はまだ収集できていません。</div>';
-    area.innerHTML = html; return;
+    return html;
   }
   let bestStore = null;
   if(comp.length){
@@ -501,6 +585,8 @@ function renderSingle(itemId, area){
     html += '<div class="card">';
     html += '<div class="store-name">' + esc(r.storeName);
     if(r.storeId===bestStore) html += '<span class="badge best">🏆 換算上の最安候補</span>';
+    const dl = dateLimitedLabel(r);
+    if(dl) html += '<span class="badge soon">' + esc(dl) + '</span>';
     if(r.specDiff) html += '<span class="badge spec">同一規格ではない目安</span>';
     html += '</div>';
     html += '<div class="total-yen" style="margin-top:6px;">' + esc(convertedText(r)) + '</div>';
@@ -523,6 +609,8 @@ function renderSingle(itemId, area){
     for(const r of ref){
       html += '<div class="card">';
       html += '<div class="store-name">' + esc(r.storeName);
+      const dl = dateLimitedLabel(r);
+      if(dl) html += '<span class="badge soon">' + esc(dl) + '</span>';
       if(r.specDiff) html += '<span class="badge spec">同一規格ではない目安</span>';
       html += '</div>';
       html += '<div class="kv"><span class="k">商品：</span>' + esc(r.productName) + '<br>'
@@ -531,7 +619,48 @@ function renderSingle(itemId, area){
       html += '</div>';
     }
   }
-  area.innerHTML = html;
+  if(upcoming.length){
+    html += '<h2 class="sec">📅 日付限定の予告</h2>';
+    html += '<p class="note">これからの特定の日だけの特売です。今日の価格ではないため、上の比較には入れていません。</p>';
+    for(const r of upcoming){
+      html += '<div class="card">';
+      html += '<div class="store-name">' + esc(r.storeName)
+        + '<span class="badge upcoming">予告：' + esc(dateOnlyLabel(r.validDate)) + '</span>';
+      if(r.specDiff) html += '<span class="badge spec">同一規格ではない目安</span>';
+      html += '</div>';
+      html += '<div class="kv" style="margin-top:6px;"><span class="k">商品：</span>' + esc(r.productName) + '<br>'
+        + '<span class="k">価格：</span>' + esc(r.priceText) + '（' + esc(r.unit) + '）</div>';
+      if(r.sourceUrl) html += '<div class="links"><a href="' + esc(r.sourceUrl) + '" target="_blank" rel="noopener">元のチラシを見る</a></div>';
+      html += '</div>';
+    }
+  }
+  return html;
+}
+/* 魚（特売）: 換算・合計に入れず、チラシ表記のまま店舗ごとに一覧表示 */
+function renderFishList(itemId){
+  const cat = DATA.catalog.find(c=>c.id===itemId);
+  const rows = fishRows(itemId);
+  let html = '<h2 class="sec">' + esc(cat.icon) + ' ' + esc(cat.name) + 'の一覧</h2>';
+  html += '<p class="note">魚は種類・部位・単位がお店ごとに違うため、換算や合計比較には入れず、チラシ表記のまま並べています。<strong>同一規格ではない目安</strong>としてご覧ください。</p>';
+  if(!rows.length){
+    html += '<div class="empty">魚の特売情報はまだ収集できていません。</div>';
+    return html;
+  }
+  for(const r of rows){
+    const ds = rowDayState(r);
+    html += '<div class="card">';
+    html += '<div class="store-name">' + esc(r.storeName);
+    if(ds==='today') html += '<span class="badge soon">本日のみ</span>';
+    else if(ds==='future') html += '<span class="badge upcoming">予告：' + esc(dateOnlyLabel(r.validDate)) + '</span>';
+    html += '<span class="badge spec">同一規格ではない目安</span></div>';
+    html += '<div class="total-yen" style="margin-top:6px;">' + esc(r.priceText || ('¥' + yen(r.priceYen))) + '</div>';
+    html += '<div class="kv"><span class="k">魚種・商品：</span>' + esc(r.productName) + '<br>'
+      + '<span class="k">単位：</span>' + esc(r.unit) + '<br>'
+      + '<span class="k">有効期間：</span>' + esc(fishPeriodText(r)) + '</div>';
+    if(r.sourceUrl) html += '<div class="links"><a href="' + esc(r.sourceUrl) + '" target="_blank" rel="noopener">元のチラシを見る</a></div>';
+    html += '</div>';
+  }
+  return html;
 }
 function renderDeals(){
   const area = $('#dealsArea');
@@ -565,7 +694,12 @@ function renderDeals(){
     else if(st.kind==='active') html += '<span class="badge ref">' + esc(st.label) + '</span> ';
     html += '<span class="note">' + esc(dl.periodText || '') + '</span></div>';
     if(dl.highlights && dl.highlights.length){
-      html += '<ul class="hl">' + dl.highlights.slice(0,5).map(h=>'<li><span>' + esc(h.name) + '</span><span class="p">' + esc(h.priceText) + '</span></li>').join('') + '</ul>';
+      html += '<ul class="hl">' + dl.highlights.slice(0,5).map(h=>{
+        const hlbl = highlightDateLabel(h);
+        return '<li><span>' + esc(h.name)
+          + (hlbl ? ' <span class="badge upcoming">' + esc(hlbl) + '</span>' : '')
+          + '</span><span class="p">' + esc(h.priceText) + '</span></li>';
+      }).join('') + '</ul>';
     }
     if(dl.members && dl.members.length){
       html += '<div class="links">' + dl.members.map(m=>'<a href="' + esc(m.sourceUrl) + '" target="_blank" rel="noopener">チラシを見る（' + esc(m.storeName) + '）</a>').join('') + '</div>';
